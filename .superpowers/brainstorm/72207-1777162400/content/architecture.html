@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CrossClue — Integration Architecture</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #1a1814; font-family: 'Inter', system-ui, sans-serif; color: #f1ece0; padding: 32px 24px 48px; }
+h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+.subtitle { font-size: 14px; color: #8a8270; margin-bottom: 32px; }
+
+.options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 32px; }
+.option {
+  background: #211f19; border: 2px solid #2a261d; border-radius: 10px;
+  padding: 20px 16px 16px; cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.option:hover { border-color: #7d9bd6; background: #252219; }
+.option.selected { border-color: #7d9bd6; background: #1e2333; }
+
+.option-letter {
+  width: 28px; height: 28px; background: #2a261d; border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; color: #8a8270; margin-bottom: 14px;
+}
+.option.selected .option-letter { background: #1f3a73; color: #fff; }
+.option h3 { font-size: 14px; font-weight: 700; margin-bottom: 8px; letter-spacing: -0.01em; }
+.option p { font-size: 12.5px; color: #8a8270; line-height: 1.55; margin-bottom: 14px; }
+
+.file-tree {
+  background: #17150f; border: 1px solid #2a261d; border-radius: 6px;
+  padding: 10px 12px; font-size: 11px; font-family: monospace;
+  line-height: 1.8; color: #8a8270; margin-bottom: 12px;
+}
+.file-tree .new { color: #7d9bd6; }
+.file-tree .changed { color: #d4a85a; }
+.file-tree .unchanged { color: #4a4538; }
+.file-tree .deleted { color: #b05a5a; text-decoration: line-through; }
+
+.tag { display: inline-block; font-size: 10px; font-family: monospace; font-weight: 600;
+  letter-spacing: .1em; text-transform: uppercase; padding: 3px 8px; border-radius: 3px; }
+.tag-green { background: #1a2e1a; color: #7dbf7d; }
+.tag-yellow { background: #2e2512; color: #d4a85a; }
+.tag-blue { background: #1a2040; color: #7d9bd6; }
+.tag-rec { background: #1f3a73; color: #bdd0f0; }
+
+.rec-badge {
+  position: absolute; top: -10px; right: 12px;
+  background: #1f3a73; color: #bdd0f0;
+  font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  padding: 3px 10px; border-radius: 3px;
+}
+.option { position: relative; }
+
+.tradeoffs { margin-top: 8px; }
+.tradeoffs li { font-size: 11.5px; color: #8a8270; line-height: 1.6; padding-left: 14px; position: relative; }
+.tradeoffs li::before { content: '·'; position: absolute; left: 4px; color: #4a4538; }
+.tradeoffs .pro { color: #7dbf7d; }
+.tradeoffs .con { color: #d4a85a; }
+
+.note { background: #1e1c15; border: 1px solid #2a261d; border-radius: 8px; padding: 14px 16px;
+  font-size: 12.5px; color: #8a8270; line-height: 1.55; }
+.note strong { color: #d8d2c2; }
+</style>
+</head>
+<body>
+
+<h1>How should we structure the code?</h1>
+<p class="subtitle">Styling approach is settled: custom <code>cc-</code> CSS, drop Tailwind. Now pick the file structure.</p>
+
+<div class="options">
+
+  <!-- Option A -->
+  <div class="option" data-choice="a" onclick="toggleSelect(this)">
+    <div class="option-letter">A</div>
+    <h3>Single-file rewrite</h3>
+    <p>Rewrite <code>SidePanelApp.tsx</code> in place — new JSX using <code>cc-</code> classes, replace <code>styles.css</code>. Everything stays in one file.</p>
+    <div class="file-tree">
+      src/panel/<br>
+      &nbsp;&nbsp;<span class="changed">SidePanelApp.tsx</span> ← rewritten<br>
+      &nbsp;&nbsp;<span class="changed">styles.css</span> ← replaced<br>
+      &nbsp;&nbsp;<span class="unchanged">state.ts</span><br>
+      &nbsp;&nbsp;<span class="unchanged">extensionApi.ts</span>
+    </div>
+    <span class="tag tag-yellow">Fast</span>
+    <ul class="tradeoffs">
+      <li class="pro">Minimal file churn, easy to review</li>
+      <li class="con">SidePanelApp grows large (~400+ lines)</li>
+      <li class="con">Harder to test components in isolation</li>
+    </ul>
+  </div>
+
+  <!-- Option B — RECOMMENDED -->
+  <div class="option" data-choice="b" onclick="toggleSelect(this)">
+    <div class="rec-badge">★ Recommended</div>
+    <div class="option-letter">B</div>
+    <h3>Split into components</h3>
+    <p>Extract each UI section into its own <code>.tsx</code> file — matching the prototype's component structure. <code>SidePanelApp</code> becomes a thin orchestrator.</p>
+    <div class="file-tree">
+      src/panel/<br>
+      &nbsp;&nbsp;<span class="new">Header.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">Controls.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">Grid.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ClueList.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ClueDetail.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ActivityRail.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">EmptyState.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ErrorState.tsx</span><br>
+      &nbsp;&nbsp;<span class="changed">SidePanelApp.tsx</span> ← orchestrator<br>
+      &nbsp;&nbsp;<span class="changed">styles.css</span> ← cc- system<br>
+      &nbsp;&nbsp;<span class="unchanged">state.ts</span>
+    </div>
+    <span class="tag tag-rec">Recommended</span>
+    <ul class="tradeoffs">
+      <li class="pro">Mirrors the prototype 1:1 — easy to cross-reference</li>
+      <li class="pro">Each component is small, focused, easy to modify</li>
+      <li class="pro">Better for future work (parser debugging panel, etc.)</li>
+      <li class="con">More files to create upfront</li>
+    </ul>
+  </div>
+
+  <!-- Option C -->
+  <div class="option" data-choice="c" onclick="toggleSelect(this)">
+    <div class="option-letter">C</div>
+    <h3>Split + shared icons file</h3>
+    <p>Same as B, but also extracts the <code>Ico</code> icon set and any shared small helpers into <code>icons.tsx</code> — keeping component files focused on structure only.</p>
+    <div class="file-tree">
+      src/panel/<br>
+      &nbsp;&nbsp;<span class="new">icons.tsx</span> ← Ico.*<br>
+      &nbsp;&nbsp;<span class="new">Header.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">Controls.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">Grid.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ClueList.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ClueDetail.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ActivityRail.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">EmptyState.tsx</span><br>
+      &nbsp;&nbsp;<span class="new">ErrorState.tsx</span><br>
+      &nbsp;&nbsp;<span class="changed">SidePanelApp.tsx</span><br>
+      &nbsp;&nbsp;<span class="changed">styles.css</span>
+    </div>
+    <span class="tag tag-green">Cleanest</span>
+    <ul class="tradeoffs">
+      <li class="pro">Icons are reusable across components without circular deps</li>
+      <li class="pro">Component files stay lean (~60–100 lines each)</li>
+      <li class="con">One extra file vs B</li>
+    </ul>
+  </div>
+
+</div>
+
+<div class="note">
+  <strong>What doesn't change regardless of choice:</strong> <code>state.ts</code>, <code>extensionApi.ts</code>, <code>mockData.ts</code>, <code>messages.ts</code>, <code>parser.ts</code>, <code>background.ts</code>, and all tests stay untouched. The data contracts in <code>shared/contracts.ts</code> stay unchanged too — component props will adapt to them.
+</div>
+
+<script>
+function toggleSelect(el) {
+  const container = el.closest('.options');
+  container.querySelectorAll('.option').forEach(o => o.classList.remove('selected'));
+  el.classList.toggle('selected');
+  const choice = el.dataset.choice;
+  const text = el.querySelector('h3').textContent;
+  if (window.recordSelection) window.recordSelection([{choice, text}]);
+}
+</script>
+</body>
+</html>

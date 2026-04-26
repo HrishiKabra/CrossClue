@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>CrossClue — Full Integration Design</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #1a1814; font-family: 'Inter', system-ui, sans-serif; color: #f1ece0; padding: 32px 24px 56px; max-width: 900px; margin: 0 auto; }
+h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+.subtitle { font-size: 14px; color: #8a8270; margin-bottom: 36px; }
+
+.section { margin-bottom: 36px; }
+.section-num { font-size: 10px; font-family: monospace; letter-spacing: .14em; text-transform: uppercase; color: #4a4538; margin-bottom: 6px; }
+.section-h { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin-bottom: 10px; color: #f1ece0; }
+.section-body { font-size: 13.5px; color: #8a8270; line-height: 1.65; }
+.section-body p { margin-bottom: 10px; }
+.section-body p:last-child { margin-bottom: 0; }
+strong { color: #d8d2c2; }
+
+hr { border: none; border-top: 1px solid #2a261d; margin: 32px 0; }
+
+.file-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 14px 0; }
+.file-box { background: #17150f; border: 1px solid #2a261d; border-radius: 6px; padding: 12px 14px; }
+.file-box-h { font-size: 10px; font-family: monospace; letter-spacing: .12em; text-transform: uppercase; color: #6b6555; margin-bottom: 8px; }
+.file-tree { font-size: 11.5px; font-family: monospace; line-height: 1.9; }
+.new { color: #7d9bd6; }
+.changed { color: #d4a85a; }
+.unchanged { color: #4a4538; }
+.deleted { color: #b05a5a; text-decoration: line-through; }
+
+.table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12.5px; }
+.table th { text-align: left; font-size: 10px; font-family: monospace; letter-spacing: .12em; text-transform: uppercase; color: #6b6555; padding: 0 10px 8px; border-bottom: 1px solid #2a261d; }
+.table td { padding: 8px 10px; border-bottom: 1px solid #1e1c15; color: #8a8270; vertical-align: top; }
+.table td:first-child { color: #d8d2c2; font-family: monospace; font-size: 12px; white-space: nowrap; }
+.table td code { background: #211f19; padding: 1px 5px; border-radius: 3px; font-size: 11px; color: #bdd0f0; }
+
+.callout { background: #1e1c15; border-left: 2px solid #1f3a73; padding: 10px 14px; border-radius: 0 6px 6px 0; font-size: 12.5px; color: #8a8270; line-height: 1.55; margin: 12px 0; }
+.callout strong { color: #7d9bd6; }
+
+.diff-box { background: #17150f; border: 1px solid #2a261d; border-radius: 6px; padding: 12px 14px; font-size: 11.5px; font-family: monospace; line-height: 1.7; margin: 12px 0; }
+.diff-box .del { color: #b05a5a; }
+.diff-box .del::before { content: '− '; }
+.diff-box .add { color: #7dbf7d; }
+.diff-box .add::before { content: '+ '; }
+.diff-box .ctx { color: #4a4538; }
+
+.tag { display: inline-block; font-size: 10px; font-family: monospace; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: 2px 7px; border-radius: 3px; }
+.tag-blue { background: #1a2040; color: #7d9bd6; }
+.tag-green { background: #1a2e1a; color: #7dbf7d; }
+.tag-yellow { background: #2e2512; color: #d4a85a; }
+
+.comp-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 12px 0; }
+.comp-item { background: #17150f; border: 1px solid #2a261d; border-radius: 6px; padding: 10px 12px; }
+.comp-item-name { font-size: 12px; font-family: monospace; color: #7d9bd6; margin-bottom: 4px; }
+.comp-item-desc { font-size: 11.5px; color: #6b6555; line-height: 1.45; }
+.comp-item-note { font-size: 10.5px; color: #4a4538; margin-top: 4px; font-style: italic; }
+</style>
+</head>
+<body>
+
+<h1>CrossClue UI Integration — Full Design</h1>
+<p class="subtitle">Option C · Custom cc- CSS · Lora · Regular density · Dark mode toggle · Google Fonts</p>
+
+<hr/>
+
+<!-- ── 1. File structure ──────────────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-num">Section 1 of 6</div>
+  <div class="section-h">File structure</div>
+  <div class="section-body">
+    <p>The <code>src/panel/</code> directory gains 9 new files and loses Tailwind. Everything outside <code>src/panel/</code> is untouched.</p>
+  </div>
+
+  <div class="file-grid">
+    <div class="file-box">
+      <div class="file-box-h">New files (src/panel/)</div>
+      <div class="file-tree">
+        <span class="new">icons.tsx</span> — Ico.* SVG set<br>
+        <span class="new">Header.tsx</span><br>
+        <span class="new">Controls.tsx</span><br>
+        <span class="new">Grid.tsx</span><br>
+        <span class="new">ClueList.tsx</span><br>
+        <span class="new">ClueDetail.tsx</span><br>
+        <span class="new">ActivityRail.tsx</span><br>
+        <span class="new">EmptyState.tsx</span><br>
+        <span class="new">ErrorState.tsx</span>
+      </div>
+    </div>
+    <div class="file-box">
+      <div class="file-box-h">Modified files</div>
+      <div class="file-tree">
+        <span class="changed">SidePanelApp.tsx</span> — thin orchestrator<br>
+        <span class="changed">styles.css</span> — cc- design system<br>
+        <span class="changed">../index.html</span> — Google Fonts link<br>
+        <span class="changed">../../tailwind.config.js</span> — removed<br>
+        <span class="changed">../../postcss.config.js</span> — simplified<br>
+        <br>
+        <span class="unchanged">state.ts</span> — untouched<br>
+        <span class="unchanged">extensionApi.ts</span> — untouched<br>
+        <span class="unchanged">mockData.ts</span> — untouched<br>
+        <span class="unchanged">state.test.ts</span> — untouched<br>
+        <span class="unchanged">SidePanelApp.test.tsx</span> — untouched
+      </div>
+    </div>
+  </div>
+</div>
+
+<hr/>
+
+<!-- ── 2. Styling ─────────────────────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-num">Section 2 of 6</div>
+  <div class="section-h">Styling system</div>
+  <div class="section-body">
+    <p>Tailwind is removed. <code>styles.css</code> becomes the <code>cc-</code> design system from the prototype, locked to <strong>Lora + Inter + JetBrains Mono</strong>, regular density, with the dark mode variant.</p>
+    <p>The CSS variable root is trimmed to the three typography pairs we're not using — only Lora is wired. <strong>Dark mode</strong> is toggled by setting <code>data-dark="1"</code> on <code>&lt;html&gt;</code>, which the <code>SidePanelApp</code> controls via a state flag.</p>
+  </div>
+
+  <div class="diff-box">
+    <span class="del">@tailwind base;</span>
+    <span class="del">@tailwind components;</span>
+    <span class="del">@tailwind utilities;</span>
+    <span class="add">:root {</span>
+    <span class="add">  --paper: #f7f4ed;  --ink: #171612;</span>
+    <span class="add">  --accent: #1f3a73; --solved: #4a6b3d;</span>
+    <span class="add">  --serif: 'Lora', Georgia, serif;</span>
+    <span class="add">  --sans: 'Inter', system-ui, sans-serif;</span>
+    <span class="add">  --mono: 'JetBrains Mono', monospace;</span>
+    <span class="add">  /* ... full cc- system ... */</span>
+    <span class="add">}</span>
+    <span class="add">[data-dark="1"] { --paper: #15140f; --ink: #f1ece0; ... }</span>
+  </div>
+
+  <div class="callout">
+    <strong>Build change:</strong> <code>postcss.config.js</code> loses the Tailwind plugin. <code>tailwind.config.js</code> is deleted. <code>vite.config.ts</code> is unchanged — Vite handles plain CSS natively.
+  </div>
+</div>
+
+<hr/>
+
+<!-- ── 3. Components ──────────────────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-num">Section 3 of 6</div>
+  <div class="section-h">Component mapping</div>
+  <div class="section-body">
+    <p>Each component is a direct TypeScript port of its JSX counterpart in the prototype, with props typed against <code>shared/contracts.ts</code>. The data model differences are resolved in props (see section 4).</p>
+  </div>
+
+  <div class="comp-list">
+    <div class="comp-item">
+      <div class="comp-item-name">icons.tsx</div>
+      <div class="comp-item-desc">All Ico.* SVG components. Exported as named exports (<code>IcoScan</code>, <code>IcoPlay</code>, etc.).</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">Header.tsx</div>
+      <div class="comp-item-desc">Brand mark, puzzle title/date, Scan + Solve buttons, reset icon button, dark mode toggle.</div>
+      <div class="comp-item-note">Adds darkMode prop not in prototype</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">Controls.tsx</div>
+      <div class="comp-item-desc">Hints toggle, solve speed segmented control (Slow / Med / Fast).</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">Grid.tsx</div>
+      <div class="comp-item-desc">Renders cells from <code>Cell[]</code>, selected clue highlight, cross-word highlight, scan sweep animation, letter pop animation.</div>
+      <div class="comp-item-note">Adapts Cell.isBlack → cell.black, Cell.number → cell.num</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">ClueList.tsx</div>
+      <div class="comp-item-desc">Across / Down sections, clue status dots, active accent bar, solving pulse indicator.</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">ClueDetail.tsx</div>
+      <div class="comp-item-desc">Clue text, pattern cells, hint block (soft/strong), candidate list with confidence bars, reasoning trace, Show answer / Copy actions.</div>
+      <div class="comp-item-note">Candidates come from state.candidates[], not clue.candidates[]</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">ActivityRail.tsx</div>
+      <div class="comp-item-desc">Dark solve log strip — shown only during solving state. Displays last 4 events with timestamps.</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">EmptyState.tsx</div>
+      <div class="comp-item-desc">Ghost crossword art, "No puzzle detected" copy, large Scan button.</div>
+    </div>
+    <div class="comp-item">
+      <div class="comp-item-name">ErrorState.tsx</div>
+      <div class="comp-item-desc">Warning icon, error message from <code>state.errorMessage</code>, diagnostics log, retry button.</div>
+    </div>
+  </div>
+</div>
+
+<hr/>
+
+<!-- ── 4. Data model ──────────────────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-num">Section 4 of 6</div>
+  <div class="section-h">Data model adaptations</div>
+  <div class="section-body">
+    <p>The prototype uses slightly different field names than <code>shared/contracts.ts</code>. Components bridge the gap internally — <strong>contracts.ts is not changed</strong>.</p>
+  </div>
+
+  <table class="table">
+    <tr><th>Prototype field</th><th>contracts.ts equivalent</th><th>Where resolved</th></tr>
+    <tr><td>clue.dir</td><td><code>clue.direction</code></td><td>ClueList, Grid props</td></tr>
+    <tr><td>clue.cells: [r,c][]</td><td><code>clue.cells: {row,col}[]</code></td><td>Grid, ClueDetail — map to {row,col}</td></tr>
+    <tr><td>clue.candidates[]</td><td><code>state.candidates[clueId]</code></td><td>ClueDetail props — passed from SidePanelApp</td></tr>
+    <tr><td>cell.black</td><td><code>cell.isBlack</code></td><td>Grid — mapped in render</td></tr>
+    <tr><td>cell.num</td><td><code>cell.number</code></td><td>Grid — mapped in render</td></tr>
+    <tr><td>puzzle.width/height</td><td><code>puzzle.dimensions.cols/rows</code></td><td>Grid props</td></tr>
+    <tr><td>clue.hint (prototype only)</td><td>state.explanations[clueId]</td><td>ClueDetail — hint text from solver explanations</td></tr>
+  </table>
+
+  <div class="callout">
+    <strong>Grid rendering:</strong> The prototype uses a 2D <code>grid[][]</code> array. <code>shared/contracts.ts</code> uses a flat <code>Cell[]</code>. Grid.tsx will reconstruct the 2D structure from the flat array using <code>cell.row</code> / <code>cell.col</code> before rendering.
+  </div>
+</div>
+
+<hr/>
+
+<!-- ── 5. Dark mode ───────────────────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-num">Section 5 of 6</div>
+  <div class="section-h">Dark mode</div>
+  <div class="section-body">
+    <p>A <code>darkMode: boolean</code> state lives in <code>SidePanelApp</code>. Toggling it sets/clears <code>document.documentElement.dataset.dark</code>, which triggers the <code>[data-dark="1"]</code> CSS block. The toggle button lives in the Header.</p>
+    <p>Preference is persisted to <code>localStorage</code> so it survives panel reloads.</p>
+  </div>
+</div>
+
+<hr/>
+
+<!-- ── 6. Build ───────────────────────────────────────────────────────────── -->
+<div class="section">
+  <div class="section-num">Section 6 of 6</div>
+  <div class="section-h">Build &amp; font loading</div>
+  <div class="section-body">
+    <p>Google Fonts are added to <code>frontend/index.html</code> — the same HTML file Vite uses as the panel entry point. Fonts loaded: <strong>Lora</strong> (400, 500, 600, 400i), <strong>Inter</strong> (400, 500, 600), <strong>JetBrains Mono</strong> (400, 500).</p>
+    <p><code>tailwindcss</code> and <code>autoprefixer</code> stay in <code>package.json</code> as devDependencies for now (removing them is optional cleanup). <code>postcss.config.js</code> loses the Tailwind plugin so the build doesn't process Tailwind directives.</p>
+    <p>All existing tests continue to pass — the reducer, parser, and API tests don't touch JSX or CSS.</p>
+  </div>
+</div>
+
+<hr/>
+<div style="background:#1e1c15;border:1px solid #2a261d;border-radius:8px;padding:16px 18px;font-size:13px;color:#8a8270;line-height:1.6;">
+  <strong style="color:#d8d2c2;display:block;margin-bottom:6px;">Summary</strong>
+  9 new component files · styles.css replaced with cc- system · SidePanelApp becomes a thin orchestrator ·
+  Tailwind removed from build · Google Fonts in index.html · Dark mode via data-dark="1" + localStorage ·
+  All contracts, state, parser, tests untouched.
+</div>
+
+</body>
+</html>

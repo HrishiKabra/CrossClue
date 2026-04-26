@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CrossClue — Chrome Extension Side Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;0,8..60,700;1,8..60,400;1,8..60,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" src="data.jsx"></script>
+<script type="text/babel" src="components.jsx"></script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "typography": "classic",
+  "accent": "#1f3a73",
+  "solveSpeedMs": 110,
+  "dark": false,
+  "hintVerbosity": "balanced",
+  "puzzleSize": "mini",
+  "density": "regular",
+  "panelWidth": 400
+}/*EDITMODE-END*/;
+
+const TYPE_PAIRS = {
+  editorial: { serif: "'Source Serif 4', Georgia, serif", sans: "'Inter', system-ui, sans-serif", mono: "'JetBrains Mono', monospace" },
+  classic:   { serif: "'Lora', Georgia, serif",            sans: "'Inter', system-ui, sans-serif", mono: "'JetBrains Mono', monospace" },
+  display:   { serif: "'Fraunces', Georgia, serif",        sans: "'Inter', system-ui, sans-serif", mono: "'JetBrains Mono', monospace" },
+};
+
+const STATES = [
+  { id: 'empty',    label: 'Empty' },
+  { id: 'scanning', label: 'Scanning' },
+  { id: 'solving',  label: 'Solving' },
+  { id: 'detail',   label: 'Detail' },
+  { id: 'hint',     label: 'Hint' },
+  { id: 'solved',   label: 'Solved' },
+  { id: 'error',    label: 'Error' },
+];
+
+function StateSwitcher({ state, onChange }) {
+  return (
+    <div className="cc-state-switcher" role="tablist" aria-label="Demo state">
+      {STATES.map((s) => (
+        <button key={s.id} className={state === s.id ? 'on' : ''} onClick={() => onChange(s.id)}>
+          {s.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BrowserPage({ puzzle }) {
+  return (
+    <div className="cc-page">
+      <div className="cc-page-bleed">The Daily Crossword</div>
+      <h1 className="cc-page-h">A Saturday tussle: editor’s pick of the week</h1>
+      <p className="cc-page-deck">
+        Our constructor leans on a long-vowel theme this week, with an unexpected detour
+        into nautical jargon. Bring coffee.
+      </p>
+      <div className="cc-page-meta">
+        <span>Puzzle №{puzzle === 'mini' ? '0428' : '0427'}</span>
+        <span>{puzzle === 'mini' ? '5 × 5' : '15 × 15'}</span>
+        <span>By J. Hartwell</span>
+        <span>Apr 25 · 2026</span>
+      </div>
+      <div className="cc-page-art">[ puzzle grid placeholder ]</div>
+      <div className="cc-page-cols">
+        <p>Saturdays mean teeth-gnashing, but this week’s grid rewards patience. The northwest opens with a string of vowel-heavy entries that quietly hand you a lifeline if you’re willing to take the easier crossings first.</p>
+        <p>The middle section trades on a half-pun the editor flagged as “gentle, almost generous.” We’d call it perfectly calibrated. Watch for one trap at 22-Down — it’s a homophone.</p>
+        <p>Below the fold, the constructor pivots into a stretch of three-letter answers. Move quickly here; the lower-right corner is where most solvers stall.</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Solver event log helper ─────────────────────────────────────────────────
+function fmtTime(ms) {
+  const s = Math.floor(ms / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  return `${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function App() {
+  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const [state, setState] = useState('empty');
+  const [gridState, setGridState] = useState({}); // "r,c" → letter
+  const [selectedClueId, setSelectedClueId] = useState(null);
+  const [clueStatus, setClueStatus] = useState({});
+  const [currentSolveId, setCurrentSolveId] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [scanProgress, setScanProgress] = useState(null);
+  const [justFilledKey, setJustFilledKey] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [showStrong, setShowStrong] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(false);
+  const [solvedTime, setSolvedTime] = useState(null);
+  const startRef = useRef(0);
+  const cancelRef = useRef(false);
+
+  const puzzle = window.PUZZLES[t.puzzleSize] || window.PUZZLES.mini;
+  const fonts = TYPE_PAIRS[t.typography] || TYPE_PAIRS.editorial;
+
+  // Apply CSS vars from tweaks
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--accent', t.accent);
+    // derive accent-soft as a faded version
+    root.style.setProperty('--accent-soft', `color-mix(in oklch, ${t.accent} 18%, var(--paper))`);
+    root.style.setProperty('--serif', fonts.serif);
+    root.style.setProperty('--sans', fonts.sans);
+    root.style.setProperty('--mono', fonts.mono);
+    root.style.setProperty('--speed-ms', `${t.solveSpeedMs}ms`);
+    root.dataset.dark = t.dark ? '1' : '0';
+    document.body.style.setProperty('--panel-w', `${t.panelWidth}px`);
+  }, [t.accent, t.solveSpeedMs, t.dark, fonts, t.panelWidth]);
+
+  // Cancel async work when state or puzzle changes
+  useEffect(() => () => { cancelRef.current = true; }, []);
+
+  // Reset visual fills when switching puzzle size
+  useEffect(() => {
+    setGridState({});
+    setClueStatus({});
+    setSelectedClueId(null);
+    setEvents([]);
+    setSolvedTime(null);
+    setShowAnswer(false);
+    setShowStrong(false);
+  }, [t.puzzleSize]);
+
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const speed = t.solveSpeedMs;
+
+  // Apply state preset
+  const applyState = useCallback((next) => {
+    cancelRef.current = true;
+    // Small delay to let pending tasks bail
+    setTimeout(() => { cancelRef.current = false; }, 20);
+
+    setState(next);
+
+    if (next === 'empty' || next === 'error') {
+      setGridState({});
+      setClueStatus({});
+      setSelectedClueId(null);
+      setEvents([]);
+      setSolvedTime(null);
+      setScanProgress(null);
+      return;
+    }
+    if (next === 'scanning') {
+      setGridState({});
+      setClueStatus({});
+      setSelectedClueId(null);
+      setEvents([]);
+      setSolvedTime(null);
+      runScan();
+      return;
+    }
+    if (next === 'solving') {
+      setSolvedTime(null);
+      // Pre-fill nothing; we'll fake-solve from scratch.
+      setGridState({});
+      setClueStatus({});
+      setEvents([]);
+      runSolve();
+      return;
+    }
+    if (next === 'detail') {
+      // Pre-fill 1 across so the pattern preview shows partial letters.
+      const partial = {};
+      const c = puzzle.clues.find((cl) => cl.id === '1A');
+      if (c) c.cells.forEach(([r, cc], i) => { if (i < 3) partial[`${r},${cc}`] = c.answer[i]; });
+      setGridState(partial);
+      setClueStatus({ '1A': 'partial' });
+      setSelectedClueId('1D');
+      setShowStrong(false);
+      setShowAnswer(false);
+      setEvents([]);
+      setScanProgress(null);
+      return;
+    }
+    if (next === 'hint') {
+      const partial = {};
+      const c1 = puzzle.clues.find((cl) => cl.id === '1A');
+      const c2 = puzzle.clues.find((cl) => cl.id === '6A');
+      if (c1) c1.cells.forEach(([r, cc], i) => { if (i < 2) partial[`${r},${cc}`] = c1.answer[i]; });
+      if (c2) c2.cells.forEach(([r, cc], i) => { if (i < 1) partial[`${r},${cc}`] = c2.answer[i]; });
+      setGridState(partial);
+      setClueStatus({ '1A': 'partial', '6A': 'partial' });
+      setSelectedClueId('1D');
+      setShowStrong(false);
+      setShowAnswer(false);
+      setEvents([]);
+      setScanProgress(null);
+      return;
+    }
+    if (next === 'solved') {
+      const all = {};
+      const allStat = {};
+      puzzle.clues.forEach((cl) => {
+        cl.cells.forEach(([r, cc], i) => { all[`${r},${cc}`] = cl.answer[i]; });
+        allStat[cl.id] = 'solved';
+      });
+      setGridState(all);
+      setClueStatus(allStat);
+      setSelectedClueId(puzzle.clues[0]?.id || null);
+      setSolvedTime(t.puzzleSize === 'mini' ? '00:18' : '02:43');
+      setEvents([]);
+      setScanProgress(null);
+      return;
+    }
+  }, [puzzle, t.puzzleSize, speed]);
+
+  // ── Scan animation ────────────────────────────────────────────────────────
+  const runScan = useCallback(async () => {
+    setScanProgress(0);
+    const dur = 1400;
+    const start = performance.now();
+    while (true) {
+      if (cancelRef.current) return;
+      const p = Math.min(1, (performance.now() - start) / dur);
+      setScanProgress(p);
+      if (p >= 1) break;
+      await sleep(40);
+    }
+    await sleep(220);
+    if (cancelRef.current) return;
+    setScanProgress(null);
+    setState('detail');
+    setSelectedClueId(puzzle.clues[0]?.id || null);
+  }, [puzzle]);
+
+  // ── Solve animation ───────────────────────────────────────────────────────
+  const runSolve = useCallback(async () => {
+    startRef.current = performance.now();
+    const log = (kind, msg) => {
+      const elapsed = performance.now() - startRef.current;
+      setEvents((evs) => [...evs, { kind, msg, t: fmtTime(elapsed) }]);
+    };
+
+    // Order: across first, then down (faster reads).
+    const order = [...puzzle.clues].sort((a, b) => {
+      if (a.dir === b.dir) return a.num - b.num;
+      return a.dir === 'across' ? -1 : 1;
+    });
+
+    log('info', 'pattern_match :: building constraints');
+    await sleep(speed * 2);
+    if (cancelRef.current) return;
+
+    for (const cl of order) {
+      if (cancelRef.current) return;
+      setSelectedClueId(cl.id);
+      setCurrentSolveId(cl.id);
+      log('info', `${cl.id} :: candidates_request`);
+      await sleep(speed * 1.4);
+      if (cancelRef.current) return;
+
+      const top = cl.candidates?.[0]?.word || cl.answer;
+      const conf = cl.candidates?.[0]?.conf || 0.9;
+      log('candidate', `${cl.id} ← ${top}  ${Math.round(conf * 100)}%`);
+      await sleep(speed * 0.8);
+
+      // fill letter by letter
+      for (let i = 0; i < cl.answer.length; i++) {
+        if (cancelRef.current) return;
+        const [r, c] = cl.cells[i];
+        const key = `${r},${c}`;
+        setGridState((g) => ({ ...g, [key]: cl.answer[i] }));
+        setJustFilledKey(key);
+        await sleep(speed);
+      }
+      setJustFilledKey(null);
+      setClueStatus((s) => ({ ...s, [cl.id]: 'solved' }));
+      log('commit', `${cl.id} = ${cl.answer}  ✓ committed`);
+      await sleep(speed * 1.2);
+    }
+
+    if (cancelRef.current) return;
+    const total = performance.now() - startRef.current;
+    setSolvedTime(`${String(Math.floor(total / 60000)).padStart(2,'0')}:${String(Math.floor((total/1000) % 60)).padStart(2,'0')}`);
+    setCurrentSolveId(null);
+    setState('solved');
+  }, [puzzle, speed]);
+
+  const onScan = () => applyState('scanning');
+  const onSolve = () => {
+    if (state === 'solving') {
+      cancelRef.current = true;
+      setCurrentSolveId(null);
+      setState('detail');
+    } else {
+      applyState('solving');
+    }
+  };
+  const onReset = () => applyState('empty');
+
+  const onCellClick = (r, c) => {
+    // Find clues at this cell, prefer current direction or across.
+    const at = puzzle.clues.filter((cl) => cl.cells.some(([rr, cc]) => rr === r && cc === c));
+    if (!at.length) return;
+    const current = puzzle.clues.find((cl) => cl.id === selectedClueId);
+    let next = at.find((cl) => cl.dir === (current?.dir === 'across' ? 'down' : 'across')) || at[0];
+    if (current && at.length > 1 && at.includes(current)) {
+      // toggle direction
+      next = at.find((cl) => cl.dir !== current.dir) || current;
+    }
+    setSelectedClueId(next.id);
+    if (state === 'empty' || state === 'error') setState('detail');
+  };
+
+  const onSelectClue = (id) => {
+    setSelectedClueId(id);
+    setShowStrong(false);
+    setShowAnswer(false);
+    if (state === 'empty' || state === 'error' || state === 'solving') setState('detail');
+  };
+
+  const selectedClue = puzzle.clues.find((cl) => cl.id === selectedClueId);
+
+  const onCopy = () => {
+    if (!selectedClue) return;
+    navigator.clipboard?.writeText(selectedClue.answer).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
+  };
+  const onShowAnswer = () => {
+    if (!selectedClue) return;
+    setGridState((g) => {
+      const next = { ...g };
+      selectedClue.cells.forEach(([r, c], i) => { next[`${r},${c}`] = selectedClue.answer[i]; });
+      return next;
+    });
+    setClueStatus((s) => ({ ...s, [selectedClue.id]: 'solved' }));
+    setShowAnswer(true);
+  };
+  const onShowStrong = () => setShowStrong(true);
+
+  // Decide what panel content to show below header/controls
+  const isScanning = state === 'scanning';
+  const isSolving = state === 'solving';
+  const isHint = state === 'hint';
+  const isSolved = state === 'solved';
+
+  // Force hint mode visible in 'hint' state
+  const effectiveHintMode = isHint || (state === 'detail' && t.hintVerbosity !== 'minimal') ? true : false;
+  const [hintModeUser, setHintModeUser] = useState(false);
+  const hintMode = isHint ? true : hintModeUser;
+
+  const speedLabel = t.solveSpeedMs <= 70 ? 'fast' : t.solveSpeedMs >= 160 ? 'slow' : 'med';
+  const setSpeedSeg = (v) => {
+    const map = { slow: 200, med: 110, fast: 55 };
+    setTweak('solveSpeedMs', map[v]);
+  };
+
+  return (
+    <div className="cc-stage">
+      <StateSwitcher state={state} onChange={applyState} />
+      <div className="cc-window">
+        <div className="cc-window-chrome">
+          <div className="cc-tl"><span /><span /><span /></div>
+          <div className="cc-tabs">
+            <div className="cc-tab on">Daily Crossword</div>
+            <div className="cc-tab">Inbox</div>
+          </div>
+          <div className="cc-addr">
+            <span style={{opacity:.5}}>https://</span><b>dailygrid.example</b><span style={{opacity:.5}}>/saturday-0427</span>
+          </div>
+          <div style={{display:'flex', gap:6, alignItems:'center'}}>
+            <span style={{font:'10px JetBrains Mono, monospace', color:'#6b6555', letterSpacing:'.08em'}}>EXT</span>
+            <div style={{width:18, height:18, borderRadius:4, background:'#171612', display:'grid', placeItems:'center', color:'#f7f4ed', font:'600 9px Source Serif 4, serif'}}>C</div>
+          </div>
+        </div>
+
+        <BrowserPage puzzle={t.puzzleSize} />
+
+        <aside className="cc-panel" aria-label="CrossClue side panel">
+          <div className="cc-paper-tex" />
+          <Header
+            puzzle={puzzle}
+            state={state}
+            onScan={onScan}
+            onSolve={onSolve}
+            onReset={onReset}
+            isSolving={isSolving}
+          />
+
+          {isSolved && (
+            <div className="cc-solved-banner">
+              {Ico.check(11)}
+              <span>Puzzle complete</span>
+              <span className="cc-solved-banner-time cc-mono">⏱ {solvedTime || '00:00'}</span>
+            </div>
+          )}
+
+          {!isSolved && state !== 'empty' && state !== 'error' && (
+            <Controls
+              hintMode={hintMode}
+              setHintMode={setHintModeUser}
+              speed={speedLabel}
+              setSpeed={setSpeedSeg}
+            />
+          )}
+
+          {isSolving && <ActivityRail events={events} />}
+
+          {state === 'empty' && <EmptyState onScan={onScan} />}
+          {state === 'error' && <ErrorState onRetry={onScan} />}
+
+          {state !== 'empty' && state !== 'error' && (
+            <>
+              <Grid
+                puzzle={puzzle}
+                gridState={gridState}
+                selectedClueId={selectedClueId}
+                onCellClick={onCellClick}
+                scanProgress={scanProgress}
+                justFilledKey={justFilledKey}
+                density={t.density}
+              />
+              <ClueList
+                puzzle={puzzle}
+                selectedClueId={selectedClueId}
+                onSelect={onSelectClue}
+                clueStatus={clueStatus}
+                currentSolveId={currentSolveId}
+              />
+              <ClueDetail
+                clue={selectedClue}
+                gridState={gridState}
+                hintMode={hintMode}
+                hintVerbosity={t.hintVerbosity}
+                onShowAnswer={onShowAnswer}
+                onCopy={onCopy}
+                onShowStrong={onShowStrong}
+                copied={copied}
+                showAnswer={showAnswer}
+                showStrong={showStrong}
+              />
+            </>
+          )}
+        </aside>
+      </div>
+
+      <TweaksPanel title="Tweaks">
+        <TweakSection label="Demo state" />
+        <TweakSelect
+          label="Active state"
+          value={state}
+          options={STATES.map((s) => ({ value: s.id, label: s.label }))}
+          onChange={(v) => applyState(v)}
+        />
+
+        <TweakSection label="Puzzle" />
+        <TweakRadio
+          label="Size"
+          value={t.puzzleSize}
+          options={[{ value: 'mini', label: 'Mini' }, { value: 'daily', label: 'Daily' }]}
+          onChange={(v) => setTweak('puzzleSize', v)}
+        />
+        <TweakSlider
+          label="Solve speed"
+          value={t.solveSpeedMs}
+          min={30} max={250} step={10} unit="ms"
+          onChange={(v) => setTweak('solveSpeedMs', v)}
+        />
+
+        <TweakSection label="Typography" />
+        <TweakRadio
+          label="Pair"
+          value={t.typography}
+          options={[
+            { value: 'editorial', label: 'Edit.' },
+            { value: 'classic', label: 'Lora' },
+            { value: 'display', label: 'Frnc.' },
+          ]}
+          onChange={(v) => setTweak('typography', v)}
+        />
+        <TweakRadio
+          label="Density"
+          value={t.density}
+          options={['compact', 'regular', 'comfy']}
+          onChange={(v) => setTweak('density', v)}
+        />
+
+        <TweakSection label="Color" />
+        <TweakColor
+          label="Accent"
+          value={t.accent}
+          onChange={(v) => setTweak('accent', v)}
+        />
+        <TweakToggle
+          label="Dark mode"
+          value={t.dark}
+          onChange={(v) => setTweak('dark', v)}
+        />
+
+        <TweakSection label="Hints" />
+        <TweakRadio
+          label="Verbosity"
+          value={t.hintVerbosity}
+          options={[
+            { value: 'minimal', label: 'Min' },
+            { value: 'balanced', label: 'Bal' },
+            { value: 'verbose', label: 'Verb' },
+          ]}
+          onChange={(v) => setTweak('hintVerbosity', v)}
+        />
+
+        <TweakSection label="Layout" />
+        <TweakSlider
+          label="Panel width"
+          value={t.panelWidth}
+          min={340} max={520} step={20} unit="px"
+          onChange={(v) => setTweak('panelWidth', v)}
+        />
+      </TweaksPanel>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>

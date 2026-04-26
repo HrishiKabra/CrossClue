@@ -1,0 +1,1 @@
+"""CrossClue backend package."""

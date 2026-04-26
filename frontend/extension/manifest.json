@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "CrossClue",
+  "version": "0.1.0",
+  "description": "AI-assisted NYT crossword helper side panel.",
+  "permissions": ["sidePanel", "activeTab", "tabs"],
+  "host_permissions": ["http://127.0.0.1:8000/*"],
+  "side_panel": {
+    "default_path": "panel/index.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.nytimes.com/crosswords/*"],
+      "js": ["content.js"],
+      "all_frames": true
+    }
+  ]
+}

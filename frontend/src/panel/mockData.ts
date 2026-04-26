@@ -1,0 +1,96 @@
+import type { Puzzle, SolverEvent } from "../../../shared/contracts";
+
+export const mockPuzzle: Puzzle = {
+  puzzleId: "mock-2026-04-24",
+  title: "Mock Daily",
+  dimensions: { rows: 5, cols: 5 },
+  cells: [
+    { row: 0, col: 0, isBlack: false, letter: "A", number: 1 },
+    { row: 0, col: 1, isBlack: false, letter: null },
+    { row: 0, col: 2, isBlack: false, letter: "I" },
+    { row: 0, col: 3, isBlack: false, letter: null },
+    { row: 0, col: 4, isBlack: false, letter: "U" },
+    { row: 1, col: 0, isBlack: false, letter: null, number: 2 },
+    { row: 1, col: 1, isBlack: true, letter: null },
+    { row: 1, col: 2, isBlack: false, letter: null, number: 3 },
+    { row: 1, col: 3, isBlack: true, letter: null },
+    { row: 1, col: 4, isBlack: false, letter: null, number: 4 },
+    { row: 2, col: 0, isBlack: false, letter: null, number: 5 },
+    { row: 2, col: 1, isBlack: false, letter: null },
+    { row: 2, col: 2, isBlack: false, letter: null },
+    { row: 2, col: 3, isBlack: false, letter: null },
+    { row: 2, col: 4, isBlack: false, letter: null },
+    { row: 3, col: 0, isBlack: false, letter: null, number: 6 },
+    { row: 3, col: 1, isBlack: true, letter: null },
+    { row: 3, col: 2, isBlack: false, letter: null, number: 7 },
+    { row: 3, col: 3, isBlack: true, letter: null },
+    { row: 3, col: 4, isBlack: false, letter: null, number: 8 },
+    { row: 4, col: 0, isBlack: false, letter: null, number: 9 },
+    { row: 4, col: 1, isBlack: false, letter: null },
+    { row: 4, col: 2, isBlack: false, letter: null },
+    { row: 4, col: 3, isBlack: false, letter: null },
+    { row: 4, col: 4, isBlack: false, letter: null },
+  ],
+  clues: [
+    {
+      id: "1A",
+      number: 1,
+      text: "French farewell",
+      length: 5,
+      pattern: "A_I_U",
+      direction: "across",
+      cells: [
+        { row: 0, col: 0 },
+        { row: 0, col: 1 },
+        { row: 0, col: 2 },
+        { row: 0, col: 3 },
+        { row: 0, col: 4 },
+      ],
+    },
+    {
+      id: "2D",
+      number: 2,
+      text: "Opposite of in",
+      length: 3,
+      pattern: "O_T",
+      direction: "down",
+      cells: [
+        { row: 1, col: 0 },
+        { row: 2, col: 0 },
+        { row: 3, col: 0 },
+      ],
+    },
+  ],
+};
+
+export const mockEventStream: SolverEvent[] = [
+  {
+    type: "candidate_found",
+    sequence: 1,
+    clue_id: "1A",
+    answer: "ADIEU",
+    confidence: 0.94,
+    explanation: "Common French farewell used in crosswords.",
+  },
+  {
+    type: "grid_updated",
+    sequence: 2,
+    clue_id: "1A",
+    cells: [
+      { row: 0, col: 1, letter: "D" },
+      { row: 0, col: 3, letter: "E" },
+    ],
+  },
+  {
+    type: "answer_committed",
+    sequence: 3,
+    clue_id: "1A",
+    answer: "ADIEU",
+    confidence: 0.94,
+    explanation: "Letter pattern A_I_U matches ADIEU uniquely.",
+  },
+  {
+    type: "solve_complete",
+    sequence: 4,
+  },
+];

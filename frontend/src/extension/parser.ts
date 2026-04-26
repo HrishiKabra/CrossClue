@@ -204,7 +204,7 @@ export function parseClueTextFromString(text: string): Map<string, string> {
     if (/^down$/i.test(line)) { direction = "D"; continue; }
     if (!direction) continue;
     const m =
-      /^(\d{1,3})\.\s+(.+)$/.exec(line) ??
+      /^(\d{1,3})\.\s+(\S.*)$/.exec(line) ??
       /^(\d{1,3})\s+(.+)$/.exec(line) ??
       /^(\d{1,3})([A-Z].{3,})$/.exec(line);
     if (m) {
@@ -224,7 +224,8 @@ export function parseNytTestidClues(root: Document): Map<string, string> {
     if (!m) continue;
     const clueId = `${Number(m[1])}${m[2] === "across" ? "A" : "D"}`;
     if (!output.has(clueId)) {
-      output.set(clueId, el.textContent?.trim() ?? "");
+      const text = el.textContent?.trim() ?? "";
+      if (text) output.set(clueId, text);
     }
   }
   return output;

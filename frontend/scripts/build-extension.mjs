@@ -51,6 +51,15 @@ async function main() {
     target: ["chrome120"],
     outfile: path.join(extensionDistDir, "content.js"),
   });
+
+  await build({
+    entryPoints: [path.join(frontendRoot, "src", "extension", "extractor.ts")],
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: ["chrome120"],
+    outfile: path.join(extensionDistDir, "extractor.js"),
+  });
 }
 
 main().catch((error) => {

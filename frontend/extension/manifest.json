@@ -5,6 +5,9 @@
   "description": "AI-assisted NYT crossword helper side panel.",
   "permissions": ["sidePanel", "activeTab", "tabs"],
   "host_permissions": ["http://127.0.0.1:8000/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
+  },
   "side_panel": {
     "default_path": "panel/index.html"
   },
@@ -16,6 +19,12 @@
     {
       "matches": ["https://www.nytimes.com/crosswords/*"],
       "js": ["content.js"],
+      "all_frames": true
+    },
+    {
+      "matches": ["https://www.nytimes.com/crosswords/*"],
+      "js": ["extractor.js"],
+      "world": "MAIN",
       "all_frames": true
     }
   ]

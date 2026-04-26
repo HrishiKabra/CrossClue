@@ -1,330 +1,262 @@
-import { useMemo, useReducer, useState } from "react";
-import type { Clue } from "../../../shared/contracts";
+import { useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import type { Clue, SolverEvent } from "../../../shared/contracts";
 import { scanPuzzle, streamSolve } from "./extensionApi";
 import { mockEventStream, mockPuzzle } from "./mockData";
-import { initialPanelState, isRecentCell, panelReducer } from "./state";
+import { initialPanelState, panelReducer } from "./state";
+import type { ActivityEvent } from "./ActivityRail";
+import { ActivityRail } from "./ActivityRail";
+import { ClueDetail } from "./ClueDetail";
+import { ClueList } from "./ClueList";
+import { Controls } from "./Controls";
+import { EmptyState } from "./EmptyState";
+import { ErrorState } from "./ErrorState";
+import { Grid } from "./Grid";
+import { Header } from "./Header";
 
-const statusClass: Record<string, string> = {
-  solved: "bg-crossclue-solved",
-  partial: "bg-crossclue-partial",
-  unsolved: "bg-crossclue-unsolved",
-};
-
-function groupClues(clues: Clue[]): { across: Clue[]; down: Clue[] } {
-  return {
-    across: clues.filter((clue) => clue.direction === "across"),
-    down: clues.filter((clue) => clue.direction === "down"),
-  };
+function fmtTime(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const cs = Math.floor((ms % 1000) / 10);
+  return `${String(s).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
 }
 
-function getCellClass(args: {
-  isBlack: boolean;
-  isActive: boolean;
-  isIntersection: boolean;
-  isRecent: boolean;
-}): string {
-  if (args.isBlack) {
-    return "bg-black";
-  }
-  let className = "bg-white";
-  if (args.isIntersection) {
-    className = "bg-sky-100";
-  }
-  if (args.isActive) {
-    className = "bg-crossclue-active";
-  }
-  if (args.isRecent) {
-    className += " cell-fill";
-  }
-  return className;
-}
+const DELAY_MS: Record<"slow" | "med" | "fast", number> = { slow: 220, med: 120, fast: 60 };
 
 export function SidePanelApp(): JSX.Element {
   const [state, dispatch] = useReducer(panelReducer, initialPanelState);
-  const [hintLevel, setHintLevel] = useState(1);
-  const [solveSpeed, setSolveSpeed] = useState<"slow" | "medium" | "fast">("medium");
+
+  // Local UI state — none of this touches the reducer
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem("cc-dark") === "1");
+  const [hintMode, setHintMode] = useState(false);
+  const [speed, setSpeed] = useState<"slow" | "med" | "fast">("med");
+  const [scanProgress, setScanProgress] = useState<number | null>(null);
+  const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([]);
+  const [currentSolveId, setCurrentSolveId] = useState<string | null>(null);
+  const [showAnswer, setShowAnswer] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [revealedCells, setRevealedCells] = useState<Record<string, string>>({});
+  const [isReset, setIsReset] = useState(false);
+
+  const solveStartRef = useRef(0);
+  const cancelScanRef = useRef(false);
+
+  // Sync dark mode to <html data-dark="1">
+  useLayoutEffect(() => {
+    document.documentElement.dataset.dark = darkMode ? "1" : "0";
+  }, [darkMode]);
+
+  function onToggleDark(): void {
+    const next = !darkMode;
+    setDarkMode(next);
+    localStorage.setItem("cc-dark", next ? "1" : "0");
+  }
 
   const selectedClue = useMemo(
-    () => state.puzzle?.clues.find((item) => item.id === state.selectedClueId) ?? null,
+    () => state.puzzle?.clues.find((c) => c.id === state.selectedClueId) ?? null,
     [state.puzzle, state.selectedClueId],
   );
 
-  const grouped = useMemo(
-    () => groupClues(state.puzzle?.clues ?? []),
-    [state.puzzle?.clues],
-  );
-
-  const selectedCellSet = useMemo(() => {
-    const set = new Set<string>();
-    for (const cell of selectedClue?.cells ?? []) {
-      set.add(`${cell.row}:${cell.col}`);
-    }
-    return set;
-  }, [selectedClue]);
-
-  const intersectionSet = useMemo(() => {
-    const set = new Set<string>();
-    if (!selectedClue || !state.puzzle) {
-      return set;
-    }
-    for (const clue of state.puzzle.clues) {
-      if (clue.id === selectedClue.id) {
-        continue;
-      }
-      for (const cell of clue.cells) {
-        const key = `${cell.row}:${cell.col}`;
-        if (selectedCellSet.has(key)) {
-          set.add(key);
-        }
-      }
-    }
-    return set;
-  }, [selectedClue, selectedCellSet, state.puzzle]);
-
+  // ── Scan ──────────────────────────────────────────────────────────────────
   async function onScanPuzzle(): Promise<void> {
+    setIsReset(false);
     dispatch({ type: "scan_started" });
-    try {
-      const hasChromeApi = typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
-      if (hasChromeApi) {
-        const puzzle = await scanPuzzle();
-        dispatch({ type: "scan_completed", puzzle });
-      } else {
-        dispatch({ type: "scan_completed", puzzle: mockPuzzle });
+    cancelScanRef.current = false;
+    setScanProgress(0);
+
+    const animateScan = async (): Promise<void> => {
+      const dur = 1400;
+      const start = performance.now();
+      while (true) {
+        if (cancelScanRef.current) return;
+        const p = Math.min(1, (performance.now() - start) / dur);
+        setScanProgress(p);
+        if (p >= 1) break;
+        await new Promise<void>((r) => setTimeout(r, 40));
       }
+    };
+
+    const hasChromeApi = typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
+    const scanCall = hasChromeApi ? scanPuzzle() : Promise.resolve(mockPuzzle);
+
+    try {
+      const [puzzle] = await Promise.all([scanCall, animateScan()]);
+      setScanProgress(null);
+      dispatch({ type: "scan_completed", puzzle });
     } catch (error) {
+      cancelScanRef.current = true;
+      setScanProgress(null);
       dispatch({ type: "scan_failed", message: String(error) });
     }
   }
 
+  // ── Solve ─────────────────────────────────────────────────────────────────
   async function onSolve(): Promise<void> {
+    if (!state.puzzle) return;
     dispatch({ type: "solve_started" });
-    if (!state.puzzle) {
-      dispatch({ type: "scan_failed", message: "Scan a puzzle first" });
-      return;
-    }
-    const delayBySpeed = { slow: 220, medium: 120, fast: 60 };
+    setActivityEvents([]);
+    setCurrentSolveId(null);
+    solveStartRef.current = performance.now();
+
+    const handleEvent = (event: SolverEvent): void => {
+      dispatch({ type: "solver_event", event });
+      const elapsed = performance.now() - solveStartRef.current;
+      if (event.type === "candidate_found") {
+        setActivityEvents((prev) => [
+          ...prev,
+          { kind: "candidate", msg: `${event.clue_id} ← ${event.answer}  ${Math.round(event.confidence * 100)}%`, t: fmtTime(elapsed) },
+        ]);
+        setCurrentSolveId(event.clue_id);
+      }
+      if (event.type === "answer_committed") {
+        setActivityEvents((prev) => [
+          ...prev,
+          { kind: "commit", msg: `${event.clue_id} = ${event.answer}  ✓`, t: fmtTime(elapsed) },
+        ]);
+      }
+      if (event.type === "solve_complete") {
+        setCurrentSolveId(null);
+      }
+    };
+
     const hasChromeApi = typeof chrome !== "undefined" && Boolean(chrome.runtime?.sendMessage);
     if (hasChromeApi) {
-      await streamSolve({ puzzle: state.puzzle, selectedClueId: state.selectedClueId ?? undefined }, (event) => {
-        dispatch({ type: "solver_event", event });
-      });
+      await streamSolve(
+        { puzzle: state.puzzle, selectedClueId: state.selectedClueId ?? undefined },
+        handleEvent,
+      );
       return;
     }
     for (const event of mockEventStream) {
-      // keep animation speed user-controlled while backend remains independent
-      await new Promise((resolve) => setTimeout(resolve, delayBySpeed[solveSpeed]));
-      dispatch({ type: "solver_event", event });
+      await new Promise<void>((r) => setTimeout(r, DELAY_MS[speed]));
+      handleEvent(event);
     }
   }
 
+  // ── Reset ─────────────────────────────────────────────────────────────────
+  function onReset(): void {
+    cancelScanRef.current = true;
+    setScanProgress(null);
+    setActivityEvents([]);
+    setCurrentSolveId(null);
+    setRevealedCells({});
+    setShowAnswer(false);
+    setHintMode(false);
+    setIsReset(true);
+  }
+
+  // ── Cell click ────────────────────────────────────────────────────────────
+  function onCellClick(row: number, col: number): void {
+    if (!state.puzzle) return;
+    const at = state.puzzle.clues.filter((cl: Clue) =>
+      cl.cells.some((c) => c.row === row && c.col === col),
+    );
+    if (!at.length) return;
+    const current = state.puzzle.clues.find((cl: Clue) => cl.id === state.selectedClueId);
+    let next: Clue;
+    if (current && at.length > 1 && at.includes(current)) {
+      next = at.find((cl) => cl.direction !== current.direction) ?? current;
+    } else {
+      next = at.find((cl) => cl.direction !== current?.direction) ?? at[0];
+    }
+    dispatch({ type: "select_clue", clueId: next.id });
+  }
+
+  // ── Show answer ───────────────────────────────────────────────────────────
+  function onShowAnswer(): void {
+    if (!selectedClue) return;
+    const top = state.candidates[selectedClue.id]?.[0];
+    if (!top) return;
+    const next: Record<string, string> = { ...revealedCells };
+    selectedClue.cells.forEach(({ row, col }, i) => {
+      next[`${row}:${col}`] = top.answer[i];
+    });
+    setRevealedCells(next);
+    setShowAnswer(true);
+  }
+
+  // ── Copy answer ───────────────────────────────────────────────────────────
   async function onCopyAnswer(): Promise<void> {
-    if (!selectedClue) {
-      return;
-    }
-    const topCandidate = state.candidates[selectedClue.id]?.[0]?.answer;
-    if (!topCandidate) {
-      return;
-    }
-    await navigator.clipboard.writeText(topCandidate);
+    if (!selectedClue) return;
+    const top = state.candidates[selectedClue.id]?.[0]?.answer;
+    if (!top) return;
+    await navigator.clipboard.writeText(top);
     setCopied(true);
     setTimeout(() => setCopied(false), 1200);
   }
 
+  // ── Derived render flags ──────────────────────────────────────────────────
+  const showEmpty = state.solverState === "idle" || isReset;
+  const showError = state.solverState === "error" && !isReset;
+  const showPanel = !showEmpty && !showError;
+  const isSolving = state.solverState === "solving";
+  const isSolved = state.solverState === "complete";
+
   return (
-    <main className="mx-auto flex min-h-screen max-w-lg flex-col gap-3 bg-crossclue-bg p-3 text-slate-900">
-      <header className="rounded-xl bg-crossclue-panel p-3 shadow-sm">
-        <h1 className="text-xl font-bold tracking-tight">CrossClue</h1>
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            className="min-h-11 rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            onClick={onScanPuzzle}
-          >
-            Scan Puzzle
-          </button>
-          <button
-            type="button"
-            className="min-h-11 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500 disabled:cursor-not-allowed disabled:bg-slate-300"
-            onClick={onSolve}
-            disabled={!state.puzzle}
-          >
-            Solve
-          </button>
+    <div className="cc-panel">
+      <div className="cc-paper-tex" />
+
+      <Header
+        puzzle={state.puzzle}
+        solverState={state.solverState}
+        darkMode={darkMode}
+        onScan={onScanPuzzle}
+        onSolve={onSolve}
+        onReset={onReset}
+        onToggleDark={onToggleDark}
+        isSolving={isSolving}
+      />
+
+      {isSolved && (
+        <div className="cc-solved-banner">
+          <span>Puzzle complete</span>
         </div>
-      </header>
+      )}
 
-      <section className="rounded-xl bg-crossclue-panel p-3 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <label className="text-sm font-medium" htmlFor="hintMode">
-            Hint Mode
-          </label>
-          <select
-            id="hintMode"
-            className="rounded border border-slate-300 bg-white p-2 text-sm"
-            value={hintLevel}
-            onChange={(event) => setHintLevel(Number(event.target.value))}
-          >
-            <option value={1}>Level 1</option>
-            <option value={2}>Level 2</option>
-            <option value={3}>Level 3</option>
-          </select>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <span className="text-sm font-medium">Solve Speed</span>
-          <div className="flex gap-2">
-            {(["slow", "medium", "fast"] as const).map((speed) => (
-              <button
-                key={speed}
-                type="button"
-                onClick={() => setSolveSpeed(speed)}
-                className={`min-h-11 rounded border px-3 py-1 text-xs font-semibold uppercase tracking-wide ${
-                  solveSpeed === speed ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white"
-                }`}
-              >
-                {speed}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
+      {showPanel && !isSolved && (
+        <Controls
+          hintMode={hintMode}
+          onToggleHint={() => setHintMode((m) => !m)}
+          speed={speed}
+          onSetSpeed={setSpeed}
+        />
+      )}
 
-      <section className="rounded-xl bg-crossclue-panel p-3 shadow-sm">
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Crossword Grid</h2>
-        {!state.puzzle ? (
-          <p className="text-sm text-slate-500">Scan a puzzle to render the reconstructed board.</p>
-        ) : (
-          <div
-            className="grid gap-px rounded-lg border border-slate-300 bg-slate-300"
-            style={{
-              gridTemplateColumns: `repeat(${state.puzzle.dimensions.cols}, minmax(0, 1fr))`,
-            }}
-            aria-label="Crossword grid"
-            role="grid"
-          >
-            {state.puzzle.cells.map((cell) => {
-              const key = `${cell.row}:${cell.col}`;
-              const isActive = selectedCellSet.has(key);
-              const isIntersection = intersectionSet.has(key);
-              const isRecent = isRecentCell(state, cell.row, cell.col);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-label={`Cell row ${cell.row + 1} col ${cell.col + 1}`}
-                  className={`relative aspect-square min-h-11 p-0 text-xs font-semibold ${
-                    cell.isBlack ? "cursor-default" : "cursor-pointer"
-                  } ${getCellClass({ isBlack: cell.isBlack, isActive, isIntersection, isRecent })}`}
-                  onClick={() => {
-                    if (!selectedClue || cell.isBlack) {
-                      return;
-                    }
-                    dispatch({ type: "select_clue", clueId: selectedClue.id });
-                  }}
-                  disabled={cell.isBlack}
-                >
-                  {cell.number ? <span className="absolute left-1 top-1 text-[10px]">{cell.number}</span> : null}
-                  <span className="text-lg">{cell.letter ?? ""}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      {isSolving && <ActivityRail events={activityEvents} />}
 
-      <section className="rounded-xl bg-crossclue-panel p-3 shadow-sm">
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Clue List</h2>
-        <div className="grid grid-cols-2 gap-3">
-          {(["across", "down"] as const).map((direction) => (
-            <div key={direction}>
-              <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-slate-500">{direction}</h3>
-              <ul className="space-y-1">
-                {grouped[direction].map((clue) => {
-                  const status = state.clueStatus[clue.id] ?? "unsolved";
-                  const active = state.selectedClueId === clue.id;
-                  return (
-                    <li key={clue.id}>
-                      <button
-                        type="button"
-                        onClick={() => dispatch({ type: "select_clue", clueId: clue.id })}
-                        className={`w-full cursor-pointer rounded p-1 text-left text-xs transition focus:outline-none focus:ring-2 focus:ring-sky-500 ${
-                          active ? "bg-crossclue-active" : "hover:bg-slate-100"
-                        }`}
-                      >
-                        <span className={`mr-2 inline-block h-2.5 w-2.5 rounded-full ${statusClass[status]}`} />
-                        <span className="font-semibold">{clue.number}.</span> {clue.text}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
-      </section>
+      {showEmpty && <EmptyState onScan={onScanPuzzle} />}
+      {showError && <ErrorState message={state.errorMessage} onRetry={onScanPuzzle} />}
 
-      <section className="mb-4 rounded-xl bg-crossclue-panel p-3 shadow-sm">
-        <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-600">Clue Detail</h2>
-        {!selectedClue ? (
-          <p className="text-sm text-slate-500">Select a clue for details.</p>
-        ) : (
-          <div className="space-y-2 text-sm">
-            <p>
-              <strong>Clue:</strong> {selectedClue.text}
-            </p>
-            <p>
-              <strong>Pattern:</strong> {selectedClue.pattern.split("").join(" ")}
-            </p>
-            <p>
-              <strong>Hint:</strong>{" "}
-              {hintLevel === 1
-                ? "Think of a common phrase or straightforward synonym."
-                : hintLevel === 2
-                  ? state.explanations[selectedClue.id] ?? "This clue likely points to a language-specific farewell."
-                  : state.candidates[selectedClue.id]?.[0]?.answer ?? "No answer available yet."}
-            </p>
-            <div>
-              <strong>Candidates:</strong>
-              <ol className="mt-1 list-decimal pl-5">
-                {(state.candidates[selectedClue.id] ?? []).map((candidate) => (
-                  <li key={candidate.answer}>
-                    {candidate.answer} ({Math.round(candidate.confidence * 100)}%)
-                  </li>
-                ))}
-              </ol>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setHintLevel(2)}
-                className="min-h-11 rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold"
-              >
-                Show Strong Hint
-              </button>
-              <button
-                type="button"
-                onClick={() => setHintLevel(3)}
-                className="min-h-11 rounded border border-slate-300 bg-white px-3 py-1 text-xs font-semibold"
-              >
-                Show Answer
-              </button>
-              <button
-                type="button"
-                onClick={onCopyAnswer}
-                className="min-h-11 rounded bg-slate-900 px-3 py-1 text-xs font-semibold text-white"
-              >
-                Copy Answer
-              </button>
-              {copied ? <span className="self-center text-xs text-green-700">Copied</span> : null}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <footer className="pb-2 text-xs text-slate-500" aria-live="polite">
-        State: {state.solverState}
-        {state.errorMessage ? ` · ${state.errorMessage}` : ""}
-      </footer>
-    </main>
+      {showPanel && state.puzzle && (
+        <>
+          <Grid
+            puzzle={state.puzzle}
+            clueStatus={state.clueStatus}
+            selectedClueId={state.selectedClueId}
+            recentCells={state.recentCells}
+            revealedCells={revealedCells}
+            scanProgress={scanProgress}
+            onCellClick={onCellClick}
+          />
+          <ClueList
+            clues={state.puzzle.clues}
+            selectedClueId={state.selectedClueId}
+            clueStatus={state.clueStatus}
+            currentSolveId={currentSolveId}
+            onSelect={(id) => dispatch({ type: "select_clue", clueId: id })}
+          />
+          <ClueDetail
+            clue={selectedClue}
+            puzzle={state.puzzle}
+            candidates={state.candidates[state.selectedClueId ?? ""] ?? []}
+            explanation={state.explanations[state.selectedClueId ?? ""] ?? null}
+            hintMode={hintMode}
+            copied={copied}
+            showAnswer={showAnswer}
+            revealedCells={revealedCells}
+            onShowAnswer={onShowAnswer}
+            onCopy={onCopyAnswer}
+          />
+        </>
+      )}
+    </div>
   );
 }

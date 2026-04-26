@@ -50,8 +50,8 @@ function runLayer2(requestId: string): void {
       source: window.location.href,
     });
   } catch (error) {
-    const parsePath = document.querySelectorAll('[data-testid^="clue-"]').length > 0 ? "testid" : "svg";
-    const diag = buildDiagnostics(document, parsePath, String(error));
+    const diag = buildDiagnostics(document, "", String(error));
+    diag.parsePath = diag.testidCount > 0 ? "testid" : "svg";
     sendResponse({
       ok: false,
       type: "scan_error",
@@ -90,12 +90,15 @@ chrome.runtime.onMessage.addListener((message: ExtensionRequest) => {
     }
   };
 
+  // Register listener BEFORE dispatching the trigger — crossclue-extracted
+  // may fire synchronously inside the crossclue-scan handler.
   window.addEventListener("crossclue-extracted", handleExtracted, { once: true });
   window.dispatchEvent(new CustomEvent("crossclue-scan"));
 
   timer = setTimeout(() => {
     if (handled) return;
     handled = true;
+    // If the event never fired, { once: true } did not auto-remove it — do so manually.
     window.removeEventListener("crossclue-extracted", handleExtracted);
     runLayer2(requestId);
   }, 500);

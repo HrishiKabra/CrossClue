@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Cell } from "../../../shared/contracts";
 import { ensureGridNumbers } from "../extension/parser";
 
@@ -26,9 +26,12 @@ export function GridBuilder({ onGridChange }: GridBuilderProps): JSX.Element {
     return result;
   }, [rows, cols, blackSet]);
 
+  const onGridChangeRef = useRef(onGridChange);
+  onGridChangeRef.current = onGridChange;
+
   useEffect(() => {
-    onGridChange(cells, { rows, cols });
-  }, [cells, rows, cols, onGridChange]);
+    onGridChangeRef.current([...cells], { rows, cols });
+  }, [cells, rows, cols]);
 
   const toggleCell = useCallback((row: number, col: number) => {
     setBlackSet((prev) => {

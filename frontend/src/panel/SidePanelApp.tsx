@@ -10,6 +10,7 @@ import { ClueList } from "./ClueList";
 import { Controls } from "./Controls";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
+import { ManualInputView } from "./ManualInputView";
 import { Grid } from "./Grid";
 import { Header } from "./Header";
 
@@ -35,6 +36,7 @@ export function SidePanelApp(): JSX.Element {
   const [copied, setCopied] = useState(false);
   const [revealedCells, setRevealedCells] = useState<Record<string, string>>({});
   const [isReset, setIsReset] = useState(false);
+  const [showManualInput, setShowManualInput] = useState(false);
 
   const solveStartRef = useRef(0);
   const cancelScanRef = useRef(false);
@@ -141,6 +143,7 @@ export function SidePanelApp(): JSX.Element {
     setShowAnswer(false);
     setHintMode(false);
     setIsReset(true);
+    setShowManualInput(false);
   }
 
   // ── Cell click ────────────────────────────────────────────────────────────
@@ -185,8 +188,8 @@ export function SidePanelApp(): JSX.Element {
 
   // ── Derived render flags ──────────────────────────────────────────────────
   const showEmpty = state.solverState === "idle" || isReset;
-  const showError = state.solverState === "error" && !isReset;
-  const showPanel = !showEmpty && !showError;
+  const showError = state.solverState === "error" && !isReset && !showManualInput;
+  const showPanel = !showEmpty && !showError && !showManualInput;
   const isSolving = state.solverState === "solving";
   const isSolved = state.solverState === "complete";
 
@@ -196,7 +199,7 @@ export function SidePanelApp(): JSX.Element {
 
       <Header
         puzzle={state.puzzle}
-        solverState={state.solverState}
+        solverState={isReset ? "idle" : state.solverState}
         darkMode={darkMode}
         onScan={onScanPuzzle}
         onSolve={onSolve}
@@ -205,58 +208,75 @@ export function SidePanelApp(): JSX.Element {
         isSolving={isSolving}
       />
 
-      {isSolved && (
-        <div className="cc-solved-banner">
-          <span>Puzzle complete</span>
-        </div>
-      )}
+      <div className="cc-panel-body">
+        {isSolved && (
+          <div className="cc-solved-banner">
+            <span>Puzzle complete</span>
+          </div>
+        )}
 
-      {showPanel && !isSolved && (
-        <Controls
-          hintMode={hintMode}
-          onToggleHint={() => setHintMode((m) => !m)}
-          speed={speed}
-          onSetSpeed={setSpeed}
-        />
-      )}
-
-      {isSolving && <ActivityRail events={activityEvents} />}
-
-      {showEmpty && <EmptyState onScan={onScanPuzzle} />}
-      {showError && <ErrorState message={state.errorMessage} onRetry={onScanPuzzle} />}
-
-      {showPanel && state.puzzle && (
-        <>
-          <Grid
-            puzzle={state.puzzle}
-            clueStatus={state.clueStatus}
-            selectedClueId={state.selectedClueId}
-            recentCells={state.recentCells}
-            revealedCells={revealedCells}
-            scanProgress={scanProgress}
-            onCellClick={onCellClick}
-          />
-          <ClueList
-            clues={state.puzzle.clues}
-            selectedClueId={state.selectedClueId}
-            clueStatus={state.clueStatus}
-            currentSolveId={currentSolveId}
-            onSelect={(id) => dispatch({ type: "select_clue", clueId: id })}
-          />
-          <ClueDetail
-            clue={selectedClue}
-            puzzle={state.puzzle}
-            candidates={state.candidates[state.selectedClueId ?? ""] ?? []}
-            explanation={state.explanations[state.selectedClueId ?? ""] ?? null}
+        {showPanel && !isSolved && (
+          <Controls
             hintMode={hintMode}
-            copied={copied}
-            showAnswer={showAnswer}
-            revealedCells={revealedCells}
-            onShowAnswer={onShowAnswer}
-            onCopy={onCopyAnswer}
+            onToggleHint={() => setHintMode((m) => !m)}
+            speed={speed}
+            onSetSpeed={setSpeed}
           />
-        </>
-      )}
+        )}
+
+        {isSolving && <ActivityRail events={activityEvents} />}
+
+        {showEmpty && <EmptyState onScan={onScanPuzzle} />}
+        {showError && (
+          <ErrorState
+            message={state.errorMessage}
+            onRetry={onScanPuzzle}
+            onManualInput={() => setShowManualInput(true)}
+          />
+        )}
+        {showManualInput && (
+          <ManualInputView
+            onPuzzleReady={(puzzle) => {
+              setShowManualInput(false);
+              dispatch({ type: "scan_completed", puzzle });
+            }}
+            onCancel={() => setShowManualInput(false)}
+          />
+        )}
+
+        {showPanel && state.puzzle && (
+          <>
+            <Grid
+              puzzle={state.puzzle}
+              clueStatus={state.clueStatus}
+              selectedClueId={state.selectedClueId}
+              recentCells={state.recentCells}
+              revealedCells={revealedCells}
+              scanProgress={scanProgress}
+              onCellClick={onCellClick}
+            />
+            <ClueList
+              clues={state.puzzle.clues}
+              selectedClueId={state.selectedClueId}
+              clueStatus={state.clueStatus}
+              currentSolveId={currentSolveId}
+              onSelect={(id) => dispatch({ type: "select_clue", clueId: id })}
+            />
+            <ClueDetail
+              clue={selectedClue}
+              puzzle={state.puzzle}
+              candidates={state.candidates[state.selectedClueId ?? ""] ?? []}
+              explanation={state.explanations[state.selectedClueId ?? ""] ?? null}
+              hintMode={hintMode}
+              copied={copied}
+              showAnswer={showAnswer}
+              revealedCells={revealedCells}
+              onShowAnswer={onShowAnswer}
+              onCopy={onCopyAnswer}
+            />
+          </>
+        )}
+      </div>
     </div>
   );
 }

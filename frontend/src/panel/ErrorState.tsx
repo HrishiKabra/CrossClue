@@ -3,23 +3,31 @@ import { IcoReload, IcoWarn } from "./icons";
 interface ErrorStateProps {
   message: string | null;
   onRetry: () => void;
+  onManualInput?: () => void;
 }
 
-export function ErrorState({ message, onRetry }: ErrorStateProps): JSX.Element {
+export function ErrorState({ message, onRetry, onManualInput }: ErrorStateProps): JSX.Element {
   return (
     <div className="cc-error">
       <div className="cc-error-mark">
         <IcoWarn size={20} />
       </div>
-      <h2 className="cc-error-h">Couldn't read this page</h2>
+      <h2 className="cc-error-h">Couldn&apos;t read this page</h2>
       <p className="cc-error-p">
-        {message ?? "No crossword grid was found on the active tab."}
+        {message
+          ? "Automatic scan failed. Try again or enter the puzzle manually."
+          : "No crossword grid was found on the active tab."}
       </p>
       <div className="cc-error-actions">
         <button className="cc-btn cc-btn-primary" onClick={onRetry}>
           <IcoReload size={11} />
           <span>Try again</span>
         </button>
+        {onManualInput && (
+          <button className="cc-btn cc-btn-ghost" onClick={onManualInput}>
+            <span>Enter manually</span>
+          </button>
+        )}
       </div>
     </div>
   );

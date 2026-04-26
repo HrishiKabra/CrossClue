@@ -51,7 +51,7 @@ function getCell(lookup: Map<string, Cell>, row: number, col: number): Cell | un
   return lookup.get(`${row}:${col}`);
 }
 
-function ensureGridNumbers(cells: Cell[], dimensions: { rows: number; cols: number }): void {
+export function ensureGridNumbers(cells: Cell[], dimensions: { rows: number; cols: number }): void {
   const lookup = buildCellLookup(cells);
   let number = 1;
   for (let row = 0; row < dimensions.rows; row += 1) {
@@ -85,7 +85,7 @@ function cluePattern(clueCells: Array<{ row: number; col: number }>, lookup: Map
     .join("");
 }
 
-function deriveGridClues(cells: Cell[], dimensions: { rows: number; cols: number }, clueTextById: Map<string, string>): Clue[] {
+export function deriveGridClues(cells: Cell[], dimensions: { rows: number; cols: number }, clueTextById: Map<string, string>): Clue[] {
   ensureGridNumbers(cells, dimensions);
   const clues: Clue[] = [];
   const lookup = buildCellLookup(cells);
@@ -129,34 +129,104 @@ function deriveGridClues(cells: Cell[], dimensions: { rows: number; cols: number
   return clues;
 }
 
+function collectLeafTexts(node: Node): string[] {
+  const parts: string[] = [];
+  for (const child of node.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const t = child.textContent?.trim() ?? "";
+      if (t) parts.push(t);
+    } else if ((child as Element).children?.length === 0) {
+      const t = child.textContent?.trim() ?? "";
+      if (t) parts.push(t);
+    } else {
+      parts.push(...collectLeafTexts(child));
+    }
+  }
+  return parts;
+}
+
 function parseNytClueText(root: Document): Map<string, string> {
   const output = new Map<string, string>();
-  const blocks = [...root.querySelectorAll<HTMLElement>("li,button,div,span,p,h1,h2,h3,h4")];
-  const normalized = blocks
-    .map((element) => element.textContent?.replace(/\s+/g, " ").trim() ?? "")
-    .filter(Boolean);
 
-  const headingIndices = normalized
-    .map((text, index) => ({ text, index }))
-    .filter((entry) => entry.text === "ACROSS" || entry.text === "DOWN");
+  // Walk elements in document order, tracking ACROSS/DOWN headings.
+  // Heading detection is case-insensitive and matches any element whose full
+  // text is exactly "across" or "down" (NYT uses "ACROSS", "Across", etc.).
+  const elements = [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,li,div,p")];
+  let direction: "A" | "D" | null = null;
 
-  for (let i = 0; i < headingIndices.length; i += 1) {
-    const current = headingIndices[i];
-    const directionSuffix = current.text === "ACROSS" ? "A" : "D";
-    const nextIndex = headingIndices[i + 1]?.index ?? normalized.length;
-    for (let pointer = current.index + 1; pointer < nextIndex; pointer += 1) {
-      const line = normalized[pointer];
-      const match = /^(\d+)\s+(.+)$/.exec(line);
-      if (!match) {
+  for (const el of elements) {
+    const ownText = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+    if (/^across$/i.test(ownText)) { direction = "A"; continue; }
+    if (/^down$/i.test(ownText)) { direction = "D"; continue; }
+
+    if (!direction) continue;
+
+    const tag = el.tagName.toLowerCase();
+
+    if (tag === "li") {
+      // Structural extraction: gather leaf-level text fragments from the <li>.
+      // Handles nested button wrappers: <li><button><span>1</span><span>text</span></button></li>.
+      const parts = collectLeafTexts(el);
+
+      if (parts.length >= 2 && /^\d+$/.test(parts[0])) {
+        const clueId = `${Number(parts[0])}${direction}`;
+        if (!output.has(clueId)) {
+          output.set(clueId, parts.slice(1).join(" ").trim());
+        }
         continue;
       }
-      const clueId = `${Number(match[1])}${directionSuffix}`;
-      if (!output.has(clueId)) {
-        output.set(clueId, match[2].trim());
-      }
+    }
+
+    // For leaf elements (no children) or <li> fallback: regex on full text.
+    // Handles "12 Clue text" (space) and "12Clue text" (no space).
+    // Restrict to leaf elements for non-li tags to avoid matching parent containers.
+    if (tag !== "li" && el.children.length > 0) continue;
+
+    const m =
+      /^(\d{1,3})\s+(.+)$/.exec(ownText) ??
+      /^(\d{1,3})([A-Z].{3,})$/.exec(ownText);
+    if (m) {
+      const clueId = `${Number(m[1])}${direction}`;
+      if (!output.has(clueId)) output.set(clueId, m[2].trim());
     }
   }
 
+  return output;
+}
+
+export function parseClueTextFromString(text: string): Map<string, string> {
+  const output = new Map<string, string>();
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  let direction: "A" | "D" | null = null;
+  for (const line of lines) {
+    if (/^across$/i.test(line)) { direction = "A"; continue; }
+    if (/^down$/i.test(line)) { direction = "D"; continue; }
+    if (!direction) continue;
+    const m =
+      /^(\d{1,3})\.\s+(.+)$/.exec(line) ??
+      /^(\d{1,3})\s+(.+)$/.exec(line) ??
+      /^(\d{1,3})([A-Z].{3,})$/.exec(line);
+    if (m) {
+      const clueId = `${Number(m[1])}${direction}`;
+      if (!output.has(clueId)) output.set(clueId, m[2].trim());
+    }
+  }
+  return output;
+}
+
+export function parseNytTestidClues(root: Document): Map<string, string> {
+  const output = new Map<string, string>();
+  const elements = [...root.querySelectorAll<HTMLElement>('[data-testid^="clue-"]')];
+  for (const el of elements) {
+    const testid = el.getAttribute("data-testid") ?? "";
+    const m = /^clue-(\d+)-(across|down)$/.exec(testid);
+    if (!m) continue;
+    const clueId = `${Number(m[1])}${m[2] === "across" ? "A" : "D"}`;
+    if (!output.has(clueId)) {
+      output.set(clueId, el.textContent?.trim() ?? "");
+    }
+  }
   return output;
 }
 

@@ -18,6 +18,11 @@ export function ErrorState({ message, onRetry, onManualInput }: ErrorStateProps)
           ? "Automatic scan failed. Try again or enter the puzzle manually."
           : "No crossword grid was found on the active tab."}
       </p>
+      {message && (
+        <pre style={{ fontSize: 9, wordBreak: "break-all", whiteSpace: "pre-wrap", opacity: 0.6, margin: "6px 0 0" }}>
+          {(() => { try { return JSON.stringify(JSON.parse(message), null, 2); } catch { return message; } })()}
+        </pre>
+      )}
       <div className="cc-error-actions">
         <button className="cc-btn cc-btn-primary" onClick={onRetry}>
           <IcoReload size={11} />
